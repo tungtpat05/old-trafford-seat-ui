@@ -1,5 +1,13 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+function formatTierLabel(tier) {
+  if (!tier) return "";
+  if (tier.includes("Lower")) return "Lower Tier";
+  if (tier.includes("Middle")) return "Middle Tier";
+  if (tier.includes("Upper")) return "Upper Tier";
+  return tier;
+}
+
 export class StadiumMapUI {
   constructor({
     svgEl,
@@ -10,13 +18,13 @@ export class StadiumMapUI {
     seatGridEl,
     legendBlocksEl,
     legendSeatsEl,
-    drawerBadgeEl,
+    drawerSubtitleEl,
     drawerTitleEl,
     trayCountEl,
     trayListEl,
     trayTotalEl,
     btnClearSeats,
-    btnPreviewUi,
+    btnBookSeats,
     onSelectBlock,
     onToggleSeat,
     onPreviewSeatPov,
@@ -29,13 +37,13 @@ export class StadiumMapUI {
     this.seatGridEl = seatGridEl;
     this.legendBlocksEl = legendBlocksEl;
     this.legendSeatsEl = legendSeatsEl;
-    this.drawerBadgeEl = drawerBadgeEl;
+    this.drawerSubtitleEl = drawerSubtitleEl;
     this.drawerTitleEl = drawerTitleEl;
     this.trayCountEl = trayCountEl;
     this.trayListEl = trayListEl;
     this.trayTotalEl = trayTotalEl;
     this.btnClearSeats = btnClearSeats;
-    this.btnPreviewUi = btnPreviewUi;
+    this.btnBookSeats = btnBookSeats;
 
     this.onSelectBlock = onSelectBlock;
     this.onToggleSeat = onToggleSeat;
@@ -66,8 +74,10 @@ export class StadiumMapUI {
     this.stageBlockWrap.hidden = true;
     this.legendBlocksEl.hidden = false;
     this.legendSeatsEl.hidden = true;
-    this.drawerBadgeEl.textContent = "STEP 1 / 2 · SELECT SECTION";
-    this.drawerTitleEl.textContent = `Old Trafford ${this.blocks.length}-Block Map`;
+    this.drawerTitleEl.textContent = "Stadium Map";
+    if (this.drawerSubtitleEl) {
+      this.drawerSubtitleEl.textContent = "Select a stand section to view seats";
+    }
     this._syncBlockStyles();
   }
 
@@ -77,14 +87,19 @@ export class StadiumMapUI {
     this.stageBlockWrap.hidden = false;
     this.legendBlocksEl.hidden = true;
     this.legendSeatsEl.hidden = false;
-    this.drawerBadgeEl.textContent = `STEP 2 / 2 · ${block.stand_name.toUpperCase()}`;
-    this.drawerTitleEl.textContent = `Block ${block.id} · ${block.tier}`;
+    this.drawerTitleEl.textContent = `Section ${block.id}`;
+    if (this.drawerSubtitleEl) {
+      this.drawerSubtitleEl.textContent = `${block.stand_name} · ${formatTierLabel(block.tier)}`;
+    }
 
     this.blockMetaCard.innerHTML = `
-      <div><strong>${block.stand_name}</strong> &middot; ${block.category}</div>
-      <div style="color:#9ca3af;margin-top:2px;">
-        Mock Price: <strong style="color:#fbbf24;">&pound;${block.price_gbp}</strong> &middot;
-        <strong style="color:#4ade80;">${block.available_seats}</strong> / ${block.total_seats} open
+      <div>
+        <div class="meta-cat">${block.category}</div>
+        <div class="meta-avail"><strong>${block.available_seats}</strong> of ${block.total_seats} seats available</div>
+      </div>
+      <div class="meta-price-pill">
+        <strong>&pound;${block.price_gbp}</strong>
+        <span>per ticket</span>
       </div>
     `;
 
@@ -214,7 +229,7 @@ export class StadiumMapUI {
 
   _showMapTooltip(block, ev) {
     const rect = this.stageMapWrap.getBoundingClientRect();
-    this.tooltipEl.innerHTML = `<strong>${block.id}</strong> &middot; ${block.tier} &middot; &pound;${block.price_gbp} (${block.available_seats} open)`;
+    this.tooltipEl.innerHTML = `<strong>Section ${block.id}</strong> &middot; ${formatTierLabel(block.tier)} &middot; <strong>&pound;${block.price_gbp}</strong> (${block.available_seats} left)`;
     this.tooltipEl.style.left = `${ev.clientX - rect.left}px`;
     this.tooltipEl.style.top = `${ev.clientY - rect.top}px`;
     this.tooltipEl.hidden = false;
@@ -251,7 +266,9 @@ export class StadiumMapUI {
         if (this.selectedSeats.has(seat.id)) btn.classList.add("selected");
         if (this.activePovSeatId === seat.id) btn.classList.add("pov-active");
         btn.disabled = seat.st === "occupied";
-        btn.title = `${block.id} · Row ${seat.r} · Seat ${seat.n} (${seat.st === "occupied" ? "Occupied" : "£" + block.price_gbp})`;
+        const seatLabel = `Section ${block.id}, Row ${seat.r}, Seat ${seat.n} (${seat.st === "occupied" ? "Unavailable" : "£" + block.price_gbp})`;
+        btn.title = seatLabel;
+        btn.setAttribute("aria-label", seatLabel);
 
         btn.addEventListener("click", () => {
           this.onToggleSeat(seat, block);
@@ -270,10 +287,10 @@ export class StadiumMapUI {
     const items = Array.from(this.selectedSeats.values());
     this.trayCountEl.textContent = `Selected Seats (${items.length})`;
     this.btnClearSeats.hidden = items.length === 0;
-    this.btnPreviewUi.disabled = items.length === 0;
+    this.btnBookSeats.disabled = items.length === 0;
 
     if (items.length === 0) {
-      this.trayListEl.innerHTML = `<div class="tray-empty">Select a block, then click any seat in 3D or on the seat grid to add it here.</div>`;
+      this.trayListEl.innerHTML = `<div class="tray-empty">Pick a section, then click any seat in 3D or on the seat chart.</div>`;
       this.trayTotalEl.innerHTML = "&pound;0";
       return;
     }
@@ -285,10 +302,20 @@ export class StadiumMapUI {
       const row = document.createElement("div");
       row.className = "tray-item";
       row.innerHTML = `
-        <span><strong>${block.id}</strong> &middot; Row ${seat.r}-${seat.n} &middot; &pound;${block.price_gbp}</span>
+        <span class="tray-item-info"><strong>${block.id}</strong> &middot; Row ${seat.r} &middot; Seat ${seat.n} &middot; &pound;${block.price_gbp}</span>
         <div class="tray-item-actions">
-          <button type="button" class="mini-btn" title="Preview seat POV">Preview POV</button>
-          <button type="button" class="mini-del" title="Remove seat">&times;</button>
+          <button type="button" class="mini-btn" title="View pitch from this seat">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/>
+              <circle cx="8" cy="8" r="2"/>
+            </svg>
+            <span>View</span>
+          </button>
+          <button type="button" class="mini-del" title="Remove seat" aria-label="Remove seat ${block.id} Row ${seat.r} Seat ${seat.n}">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8"/>
+            </svg>
+          </button>
         </div>
       `;
       row.querySelector(".mini-btn").addEventListener("click", () => this.onPreviewSeatPov(seat, block));

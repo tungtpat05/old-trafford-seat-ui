@@ -3,123 +3,166 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Old Trafford 3D · Seat Explorer UI</title>
+  <title>Old Trafford · Matchday Tickets</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23da291c'/%3E%3Crect x='5' y='8' width='22' height='16' rx='2' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='none' stroke='%23ffffff' stroke-width='1.8'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
-  <canvas id="webgl-canvas" aria-label="Old Trafford 3D Viewport"></canvas>
+  <canvas id="webgl-canvas" aria-label="Old Trafford 3D Stadium View"></canvas>
 
   <!-- Floating Hover Tooltip in 3D -->
   <div id="hover-pill" hidden></div>
 
-  <!-- Top-Left Breadcrumb & Stand Quick-Jump -->
+  <!-- Unified Top Header: Minimal Venue Brand + Connected Stepper + Stand Filters -->
   <header id="top-bar">
-    <div class="brand-row">
-      <div class="crest-dot" aria-hidden="true"></div>
-      <div>
-        <div class="brand-kicker">THEATRE OF DREAMS · UI PROTOTYPE</div>
-        <h1 class="brand-title">Old Trafford 3D Seat Explorer</h1>
+    <div class="top-nav-row">
+      <div class="brand-pill">
+        <span class="crest-bar" aria-hidden="true"></span>
+        <h1 class="brand-title">Old Trafford</h1>
       </div>
+
+      <nav id="step-bar" class="stepper" aria-label="Seat selection steps">
+        <button type="button" id="step-btn-1" class="step-item active" data-step="1" aria-current="step">
+          <span class="step-badge-num" aria-hidden="true">
+            <span class="step-digit">1</span>
+            <svg class="step-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2L6.6 11.3L12.5 4.8"/></svg>
+          </span>
+          <span class="step-label">Choose Section</span>
+        </button>
+
+        <span id="step-conn-1" class="step-connector" aria-hidden="true"></span>
+
+        <button type="button" id="step-btn-2" class="step-item" data-step="2" disabled>
+          <span class="step-badge-num" aria-hidden="true">
+            <span class="step-digit">2</span>
+            <svg class="step-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2L6.6 11.3L12.5 4.8"/></svg>
+          </span>
+          <span class="step-label">Pick Seats</span>
+        </button>
+
+        <span id="step-conn-2" class="step-connector" aria-hidden="true"></span>
+
+        <button type="button" id="step-btn-3" class="step-item" data-step="3" disabled>
+          <span class="step-badge-num" aria-hidden="true">
+            <span class="step-digit">3</span>
+            <svg class="step-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2L6.6 11.3L12.5 4.8"/></svg>
+          </span>
+          <span class="step-label">Seat View</span>
+        </button>
+      </nav>
     </div>
 
-    <div class="breadcrumb-row">
-      <button type="button" id="btn-back-overview" class="crumb-btn" hidden>
-        &larr; Full Stadium
-      </button>
-      <button type="button" id="btn-back-block" class="crumb-btn" hidden>
-        &larr; Back to Block
-      </button>
-      <span id="breadcrumb-label" class="crumb-label">Step 1: Select a section (Block) in 3D or on the map</span>
-    </div>
-
-    <div class="stand-pills" role="group" aria-label="Quick stand navigation">
-      <button type="button" class="stand-pill active" data-stand="ALL">All Stands</button>
-      <button type="button" class="stand-pill" data-stand="NORTH">North · Ferguson</button>
-      <button type="button" class="stand-pill" data-stand="SOUTH">South · Charlton</button>
-      <button type="button" class="stand-pill" data-stand="WEST">Stretford End</button>
-      <button type="button" class="stand-pill" data-stand="EAST">East Stand</button>
+    <div class="sub-nav-row">
+      <div class="stand-pills" role="group" aria-label="Filter by stand">
+        <button type="button" class="stand-pill active" data-stand="ALL">All Stands</button>
+        <button type="button" class="stand-pill" data-stand="NORTH">Ferguson Stand</button>
+        <button type="button" class="stand-pill" data-stand="SOUTH">Charlton Stand</button>
+        <button type="button" class="stand-pill" data-stand="WEST">Stretford End</button>
+        <button type="button" class="stand-pill" data-stand="EAST">East Stand</button>
+      </div>
+      <div id="context-hint" class="context-hint" aria-live="polite">Click any section on the stadium or map</div>
     </div>
   </header>
 
-  <!-- Right Panel: 2-Stage 2D Map (Blocks -> Block Seat Grid) & Mock Ticket Tray -->
+  <!-- Right Panel: Stadium Map / Seat Chart & Selected Tickets -->
   <aside id="side-drawer" aria-label="Section and seat selector">
     <div class="drawer-head">
-      <div>
-        <div id="drawer-step-badge" class="step-badge">STEP 1 / 2 · SELECT SECTION</div>
-        <div id="drawer-title" class="drawer-title">Old Trafford 46-Block Map</div>
+      <div class="drawer-head-text">
+        <h2 id="drawer-title" class="drawer-title">Stadium Map</h2>
+        <div id="drawer-subtitle" class="drawer-subtitle">Select a stand section to view seats</div>
       </div>
-      <button type="button" id="btn-toggle-drawer" class="icon-btn" title="Collapse / Expand">&minus;</button>
+      <button type="button" id="btn-toggle-drawer" class="icon-btn" title="Collapse or expand panel" aria-label="Collapse seat selection panel" aria-expanded="true">
+        <svg class="chev-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6l4 4 4-4"/>
+        </svg>
+      </button>
     </div>
 
     <div id="drawer-body" class="drawer-body">
       <!-- Legend -->
       <div class="legend-row" id="legend-blocks">
         <span class="leg"><i class="sw sw-block"></i>Standard</span>
-        <span class="leg"><i class="sw sw-vip"></i>VIP / Hospitality</span>
-        <span class="leg"><i class="sw sw-active"></i>Active</span>
+        <span class="leg"><i class="sw sw-vip"></i>VIP Hospitality</span>
+        <span class="leg"><i class="sw sw-active"></i>Selected</span>
       </div>
       <div class="legend-row" id="legend-seats" hidden>
         <span class="leg"><i class="sw sw-avail"></i>Available</span>
-        <span class="leg"><i class="sw sw-vip"></i>VIP</span>
-        <span class="leg"><i class="sw sw-occ"></i>Occupied</span>
+        <span class="leg"><i class="sw sw-vip-seat"></i>VIP</span>
+        <span class="leg"><i class="sw sw-occ"></i>Unavailable</span>
         <span class="leg"><i class="sw sw-sel"></i>Selected</span>
       </div>
 
       <!-- Stage 1: Full Stadium SVG Map -->
       <div id="stage-map-wrap" class="map-wrap">
-        <svg id="stadium-map-svg" viewBox="-96 -82 192 172" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Old Trafford 2D Block Map"></svg>
+        <svg id="stadium-map-svg" viewBox="-96 -82 192 172" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Old Trafford Stadium Map"></svg>
         <div id="map-tooltip" hidden></div>
       </div>
 
-      <!-- Stage 2: Selected Block Info + 2D Seat Grid -->
+      <!-- Stage 2: Selected Section Info + Seat Grid -->
       <div id="stage-block-wrap" class="block-wrap" hidden>
         <div id="block-meta-card" class="meta-card"></div>
-        <div class="pitch-indicator">&darr; PITCH DIRECTION &darr;</div>
+        <div class="pitch-row">
+          <div class="pitch-indicator">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 3v10M4.5 9.5L8 13l3.5-3.5"/>
+            </svg>
+            <span>PITCH SIDE</span>
+          </div>
+          <button type="button" id="btn-seat-zoom" class="grid-zoom-btn" aria-pressed="false" title="Toggle larger seat size">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.5"/>
+              <path d="M10.5 10.5L14 14M7 5v4M5 7h4"/>
+            </svg>
+            <span id="seat-zoom-label">Larger</span>
+          </button>
+        </div>
         <div id="block-seat-grid" class="seat-grid-scroll"></div>
       </div>
 
-      <!-- Selected Seats Tray (UI Preview Only) -->
+      <!-- Selected Tickets Tray -->
       <div class="ticket-tray">
         <div class="tray-head">
           <span id="tray-count">Selected Seats (0)</span>
           <button type="button" id="btn-clear-seats" class="link-btn" hidden>Clear all</button>
         </div>
         <div id="tray-list" class="tray-list">
-          <div class="tray-empty">Select a block, then click any seat in 3D or on the seat grid to add it here.</div>
+          <div class="tray-empty">Pick a section, then click any seat in 3D or on the seat chart.</div>
         </div>
         <div class="tray-foot">
           <div class="tray-total">
-            <span>Subtotal (UI Mock)</span>
+            <span>Total</span>
             <strong id="tray-total-price">&pound;0</strong>
           </div>
-          <button type="button" id="btn-preview-ui" class="primary-btn" disabled>Review Summary (UI)</button>
+          <button type="button" id="btn-book-seats" class="primary-btn" disabled>Book Tickets</button>
         </div>
       </div>
     </div>
   </aside>
 
-  <!-- Bottom Floating HUD Capsule -->
-  <div id="hud-capsule" role="toolbar" aria-label="View mode controls">
-    <button type="button" id="btn-mode-overview" class="hud-btn active">Overview</button>
-    <button type="button" id="btn-mode-block" class="hud-btn" disabled>Section</button>
-    <button type="button" id="btn-mode-pov" class="hud-btn" disabled>Seat POV</button>
-    <span class="hud-sep"></span>
-    <span id="hud-telemetry" class="hud-mono">22,160 seats · 46 blocks</span>
-  </div>
-
-  <!-- UI-Only Confirmation Modal -->
-  <div id="ui-modal" class="modal-backdrop" hidden>
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div class="modal-head">
-        <h2 id="modal-title">Selected Seats Summary (UI Preview)</h2>
-        <button type="button" id="btn-close-modal" class="icon-btn">&times;</button>
+  <!-- Compact Simulation Alert Shown Only on Booking Action -->
+  <div id="booking-alert" class="booking-alert" role="alertdialog" aria-labelledby="booking-alert-title" aria-describedby="booking-alert-desc" hidden>
+    <div class="booking-alert-icon" aria-hidden="true">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="10" cy="10" r="8"/>
+        <path d="M10 9v4.5M10 6.2h.01"/>
+      </svg>
+    </div>
+    <div class="booking-alert-content">
+      <div class="booking-alert-head">
+        <strong id="booking-alert-title">Booking Simulation</strong>
+        <button type="button" id="btn-close-alert" class="alert-close-btn" aria-label="Close notice">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
       </div>
-      <p class="modal-note">This is a 2-stage interactive UI prototype (Section &rarr; Seat). No real booking or payment is processed.</p>
-      <div id="modal-seats-body" class="modal-list"></div>
-      <div class="modal-foot">
-        <strong id="modal-total">Total: &pound;0</strong>
-        <button type="button" id="btn-modal-ok" class="primary-btn">Close Preview</button>
+      <p id="booking-alert-desc" class="booking-alert-desc"></p>
+      <div id="booking-alert-seats" class="booking-alert-seats"></div>
+      <div class="booking-alert-foot">
+        <button type="button" id="btn-alert-ok" class="alert-ok-btn">Got it</button>
       </div>
     </div>
   </div>
@@ -127,9 +170,9 @@
   <!-- Loading Curtain -->
   <div id="loading-curtain">
     <div class="curtain-inner">
-      <div class="curtain-kicker">MANCHESTER UNITED · OLD TRAFFORD</div>
-      <div class="curtain-title">Theatre of Dreams 3D</div>
-      <div class="curtain-status" id="loading-status">Loading stadium geometry &amp; 46 seating blocks&hellip;</div>
+      <div class="curtain-kicker">MANCHESTER UNITED &middot; OLD TRAFFORD</div>
+      <div class="curtain-title">Old Trafford</div>
+      <div class="curtain-status" id="loading-status">Preparing 3D stadium view&hellip;</div>
       <div class="curtain-bar-track"><div class="curtain-bar-fill" id="loading-bar"></div></div>
     </div>
   </div>

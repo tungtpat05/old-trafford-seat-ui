@@ -95,7 +95,7 @@ async function main() {
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
 
-  setProgress(25, "Loading 46 seating blocks & stadium layout...");
+  setProgress(25, "Loading stadium sections...");
   const manifestRes = await fetch("/data/stadium_manifest.json");
   const manifest = await manifestRes.json();
   const totalSeatsCount = manifest.blocks.reduce((acc, b) => acc + (b.total_seats || 0), 0);
@@ -117,7 +117,7 @@ async function main() {
     return tex;
   };
 
-  setProgress(52, "Loading Old Trafford 3D night stadium & baked lightmaps...");
+  setProgress(52, "Loading Old Trafford 3D stadium...");
   const [stadiumGltf, blocksGltf, seatGltf, seatVipGltf, lmRisers, lmPitch, lmPlaza] = await Promise.all([
     loader.loadAsync("/assets/old_trafford_stadium.glb"),
     loader.loadAsync("/assets/old_trafford_blocks.glb"),
@@ -318,19 +318,32 @@ async function main() {
   const selectedSeats = new Map(); // seatId -> { seat, block }
 
   // UI References
-  const btnBackOverview = document.getElementById("btn-back-overview");
-  const btnBackBlock = document.getElementById("btn-back-block");
-  const breadcrumbLabel = document.getElementById("breadcrumb-label");
-  const btnModeOverview = document.getElementById("btn-mode-overview");
-  const btnModeBlock = document.getElementById("btn-mode-block");
-  const btnModePov = document.getElementById("btn-mode-pov");
-  const hudTelemetry = document.getElementById("hud-telemetry");
+  const stepBtn1 = document.getElementById("step-btn-1");
+  const stepBtn2 = document.getElementById("step-btn-2");
+  const stepBtn3 = document.getElementById("step-btn-3");
+  const stepConn1 = document.getElementById("step-conn-1");
+  const stepConn2 = document.getElementById("step-conn-2");
+  const contextHint = document.getElementById("context-hint");
   const sideDrawer = document.getElementById("side-drawer");
   const btnToggleDrawer = document.getElementById("btn-toggle-drawer");
+  const btnSeatZoom = document.getElementById("btn-seat-zoom");
+  const seatZoomLabel = document.getElementById("seat-zoom-label");
+  const seatGridEl = document.getElementById("block-seat-grid");
   const standPills = Array.from(document.querySelectorAll(".stand-pill"));
-  const uiModal = document.getElementById("ui-modal");
-  const modalSeatsBody = document.getElementById("modal-seats-body");
-  const modalTotal = document.getElementById("modal-total");
+  const bookingAlert = document.getElementById("booking-alert");
+  const bookingAlertDesc = document.getElementById("booking-alert-desc");
+  const bookingAlertSeats = document.getElementById("booking-alert-seats");
+  const btnCloseAlert = document.getElementById("btn-close-alert");
+  const btnAlertOk = document.getElementById("btn-alert-ok");
+  const btnBookSeats = document.getElementById("btn-book-seats");
+
+  function formatTierLabel(tier) {
+    if (!tier) return "";
+    if (tier.includes("Lower")) return "Lower Tier";
+    if (tier.includes("Middle")) return "Middle Tier";
+    if (tier.includes("Upper")) return "Upper Tier";
+    return tier;
+  }
 
   let controller = null;
   let mapUI = null;
@@ -483,33 +496,38 @@ async function main() {
     } else {
       selectedSeats.set(seat.id, { seat, block });
     }
+    bookingAlert.hidden = true;
     mapUI.syncSelectedSeats(selectedSeats);
     refreshSeatInstanceColors();
   }
 
   function updateUIState() {
     const m = controller.mode;
-    btnModeOverview.classList.toggle("active", m === "overview");
-    btnModeBlock.classList.toggle("active", m === "block");
-    btnModePov.classList.toggle("active", m === "seat");
+    const stepNum = m === "overview" ? 1 : m === "block" ? 2 : 3;
 
-    btnModeBlock.disabled = !activeBlock;
-    btnModePov.disabled = !activeBlock;
+    stepBtn1.classList.toggle("active", stepNum === 1);
+    stepBtn1.classList.toggle("done", stepNum > 1);
+    stepBtn1.setAttribute("aria-current", stepNum === 1 ? "step" : "false");
 
-    btnBackOverview.hidden = m === "overview";
-    btnBackBlock.hidden = m !== "seat";
+    stepBtn2.classList.toggle("active", stepNum === 2);
+    stepBtn2.classList.toggle("done", stepNum > 2);
+    stepBtn2.disabled = !activeBlock;
+    stepBtn2.setAttribute("aria-current", stepNum === 2 ? "step" : "false");
+
+    stepBtn3.classList.toggle("active", stepNum === 3);
+    stepBtn3.disabled = !activeBlock;
+    stepBtn3.setAttribute("aria-current", stepNum === 3 ? "step" : "false");
+
+    stepConn1.classList.toggle("filled", stepNum >= 2);
+    stepConn2.classList.toggle("filled", stepNum >= 3);
 
     if (m === "overview") {
-      breadcrumbLabel.textContent = "Step 1: Select a section (Block) in 3D or on the map";
-      hudTelemetry.textContent = `${totalSeatsCount.toLocaleString()} seats · ${manifest.blocks.length} blocks`;
+      contextHint.textContent = "Click any section on the stadium or map";
     } else if (m === "block" && activeBlock) {
-      breadcrumbLabel.textContent = `Step 2: ${activeBlock.stand_name} · Block ${activeBlock.id} (£${activeBlock.price_gbp})`;
-      hudTelemetry.textContent = `${activeBlock.id} · ${activeBlock.available_seats}/${activeBlock.total_seats} open`;
+      contextHint.textContent = `Section ${activeBlock.id} · ${activeBlock.stand_name} · Click seats to select`;
     } else if (m === "seat" && controller.activeSeat && activeBlock) {
       const s = controller.activeSeat;
-      const dist = Math.hypot(s.x, s.y).toFixed(1);
-      breadcrumbLabel.textContent = `Seat POV: ${activeBlock.id} · Row ${s.r} · Seat ${s.n}`;
-      hudTelemetry.textContent = `${dist}m to pitch center · Drag to look around`;
+      contextHint.textContent = `Viewing from Section ${activeBlock.id} · Row ${s.r}, Seat ${s.n} · Drag to look around`;
     }
   }
 
@@ -527,16 +545,16 @@ async function main() {
     stageMapWrap: document.getElementById("stage-map-wrap"),
     stageBlockWrap: document.getElementById("stage-block-wrap"),
     blockMetaCard: document.getElementById("block-meta-card"),
-    seatGridEl: document.getElementById("block-seat-grid"),
+    seatGridEl,
     legendBlocksEl: document.getElementById("legend-blocks"),
     legendSeatsEl: document.getElementById("legend-seats"),
-    drawerBadgeEl: document.getElementById("drawer-step-badge"),
+    drawerSubtitleEl: document.getElementById("drawer-subtitle"),
     drawerTitleEl: document.getElementById("drawer-title"),
     trayCountEl: document.getElementById("tray-count"),
     trayListEl: document.getElementById("tray-list"),
     trayTotalEl: document.getElementById("tray-total-price"),
     btnClearSeats: document.getElementById("btn-clear-seats"),
-    btnPreviewUi: document.getElementById("btn-preview-ui"),
+    btnBookSeats,
     onSelectBlock: (block) => enterBlock(block),
     onToggleSeat: (seat, block) => toggleSeatSelection(seat, block),
     onPreviewSeatPov: (seat, block) => enterSeatPov(seat, block),
@@ -546,16 +564,12 @@ async function main() {
   mapUI.showOverview(null);
   updateUIState();
 
-  // Button bindings
-  btnBackOverview.addEventListener("click", () => enterOverview(null));
-  btnBackBlock.addEventListener("click", () => {
+  // Unified Stepper & Control Bindings
+  stepBtn1.addEventListener("click", () => enterOverview(null));
+  stepBtn2.addEventListener("click", () => {
     if (activeBlock) enterBlock(activeBlock);
   });
-  btnModeOverview.addEventListener("click", () => enterOverview(null));
-  btnModeBlock.addEventListener("click", () => {
-    if (activeBlock) enterBlock(activeBlock);
-  });
-  btnModePov.addEventListener("click", () => {
+  stepBtn3.addEventListener("click", () => {
     const firstSel = Array.from(selectedSeats.values()).find((x) => x.block.id === activeBlock?.id);
     if (firstSel) {
       enterSeatPov(firstSel.seat, firstSel.block);
@@ -569,7 +583,17 @@ async function main() {
 
   btnToggleDrawer.addEventListener("click", () => {
     const collapsed = sideDrawer.classList.toggle("collapsed");
-    btnToggleDrawer.textContent = collapsed ? "+" : "−";
+    btnToggleDrawer.setAttribute("aria-expanded", String(!collapsed));
+    btnToggleDrawer.setAttribute(
+      "aria-label",
+      collapsed ? "Expand seat selection panel" : "Collapse seat selection panel"
+    );
+  });
+
+  btnSeatZoom.addEventListener("click", () => {
+    const isLarge = seatGridEl.classList.toggle("grid-large");
+    btnSeatZoom.setAttribute("aria-pressed", String(isLarge));
+    seatZoomLabel.textContent = isLarge ? "Fit" : "Larger";
   });
 
   standPills.forEach((pill) => {
@@ -587,27 +611,55 @@ async function main() {
 
   document.getElementById("btn-clear-seats").addEventListener("click", () => {
     selectedSeats.clear();
+    bookingAlert.hidden = true;
     mapUI.syncSelectedSeats(selectedSeats);
     refreshSeatInstanceColors();
   });
 
-  const openModal = () => {
-    const items = Array.from(selectedSeats.values());
-    let total = 0;
-    modalSeatsBody.innerHTML = "";
-    for (const { seat, block } of items) {
-      total += block.price_gbp;
-      const el = document.createElement("div");
-      el.className = "tray-item";
-      el.innerHTML = `<span><strong>${block.stand_name}</strong> · ${block.id} · Row ${seat.r}-${seat.n}</span><strong>&pound;${block.price_gbp}</strong>`;
-      modalSeatsBody.appendChild(el);
+  let alertAutoHideTimer = null;
+  const hideBookingAlert = () => {
+    bookingAlert.hidden = true;
+    if (alertAutoHideTimer) {
+      clearTimeout(alertAutoHideTimer);
+      alertAutoHideTimer = null;
     }
-    modalTotal.innerHTML = `Mock Subtotal (UI): &pound;${total.toLocaleString()}`;
-    uiModal.hidden = false;
   };
-  document.getElementById("btn-preview-ui").addEventListener("click", openModal);
-  document.getElementById("btn-close-modal").addEventListener("click", () => { uiModal.hidden = true; });
-  document.getElementById("btn-modal-ok").addEventListener("click", () => { uiModal.hidden = true; });
+
+  const showBookingAlert = () => {
+    const items = Array.from(selectedSeats.values());
+    if (items.length === 0) return;
+    let total = 0;
+    for (const { block } of items) total += block.price_gbp;
+
+    const unit = items.length === 1 ? "ticket" : "tickets";
+    bookingAlertDesc.textContent = `This is a booking simulation — ${items.length} ${unit} (£${total.toLocaleString()}) shown below for preview only, with no real reservation or payment processed.`;
+
+    bookingAlertSeats.innerHTML = "";
+    const maxChips = 6;
+    for (const { seat, block } of items.slice(0, maxChips)) {
+      const chip = document.createElement("span");
+      chip.className = "alert-seat-chip";
+      chip.textContent = `${block.id} · Row ${seat.r}-${seat.n}`;
+      bookingAlertSeats.appendChild(chip);
+    }
+    if (items.length > maxChips) {
+      const moreChip = document.createElement("span");
+      moreChip.className = "alert-seat-chip";
+      moreChip.textContent = `+${items.length - maxChips} more`;
+      bookingAlertSeats.appendChild(moreChip);
+    }
+
+    bookingAlert.hidden = false;
+    if (alertAutoHideTimer) clearTimeout(alertAutoHideTimer);
+    alertAutoHideTimer = setTimeout(hideBookingAlert, 9000);
+  };
+
+  btnBookSeats.addEventListener("click", showBookingAlert);
+  btnCloseAlert.addEventListener("click", hideBookingAlert);
+  btnAlertOk.addEventListener("click", hideBookingAlert);
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !bookingAlert.hidden) hideBookingAlert();
+  });
 
   // ============================================================================
   // 3D RAYCAST PICKING (Stage 1: Blocks -> Stage 2: InstancedMesh Seats)
@@ -638,7 +690,7 @@ async function main() {
       }
       if (nextBlockId) {
         const b = blockById.get(nextBlockId);
-        hoverPill.innerHTML = `<strong>${b.id}</strong> · ${b.stand_name} (${b.tier})<br>${b.available_seats}/${b.total_seats} open · £${b.price_gbp}`;
+        hoverPill.innerHTML = `<strong>Section ${b.id}</strong> · ${b.stand_name}<br>${formatTierLabel(b.tier)} · ${b.available_seats} left · <strong>£${b.price_gbp}</strong>`;
         hoverPill.style.left = `${e.clientX}px`;
         hoverPill.style.top = `${e.clientY}px`;
         hoverPill.hidden = false;
@@ -660,8 +712,15 @@ async function main() {
       }
       if (nextIdx >= 0 && activeBlockSeats[nextIdx]) {
         const s = activeBlockSeats[nextIdx];
-        const statusTxt = s.st === "occupied" ? "Occupied" : s.st === "vip" ? `VIP · £${activeBlock.price_gbp}` : `Available · £${activeBlock.price_gbp}`;
-        hoverPill.innerHTML = `<strong>${activeBlock.id} · Row ${s.r} · Seat ${s.n}</strong><br>${statusTxt} (Click to select)`;
+        const statusTxt =
+          s.st === "occupied"
+            ? "Unavailable"
+            : selectedSeats.has(s.id)
+              ? "Selected · Click to remove"
+              : s.st === "vip"
+                ? `VIP · £${activeBlock.price_gbp} · Click to select`
+                : `Available · £${activeBlock.price_gbp} · Click to select`;
+        hoverPill.innerHTML = `<strong>Section ${activeBlock.id} · Row ${s.r} · Seat ${s.n}</strong><br>${statusTxt}`;
         hoverPill.style.left = `${e.clientX}px`;
         hoverPill.style.top = `${e.clientY}px`;
         hoverPill.hidden = false;
