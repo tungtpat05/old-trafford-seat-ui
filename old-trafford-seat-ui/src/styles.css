@@ -7,7 +7,7 @@
   --crimson: #da291c;
   --crimson-soft: rgba(218, 41, 28, 0.22);
   --gold: #f59e0b;
-  --avail: #22c55e;
+  --avail: #dc2626;
   --occ: #343944;
   --sel: #38bdf8;
   --radius: 12px;
@@ -341,7 +341,12 @@ body {
   gap: 4px;
 }
 .seat-row-lbl {
-  width: 18px;
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: rgba(14, 16, 22, 0.94);
+  padding-right: 4px;
+  width: 22px;
   font-size: 10.5px;
   color: var(--muted);
   font-weight: 700;
@@ -350,14 +355,16 @@ body {
 }
 .seat-row-cells {
   display: flex;
-  gap: 3px;
+  gap: 2px;
   flex: 1;
-  justify-content: center;
+  justify-content: safe center;
+  min-width: max-content;
 }
 .seat-cell {
-  width: 15px;
-  height: 15px;
-  border-radius: 4px 4px 2px 2px;
+  width: 10px;
+  height: 11px;
+  flex-shrink: 0;
+  border-radius: 3px 3px 1.5px 1.5px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: var(--avail);
   cursor: pointer;
@@ -370,7 +377,8 @@ body {
   z-index: 2;
 }
 .seat-cell.vip {
-  background: var(--gold);
+  background: #881337;
+  border-color: rgba(245, 158, 11, 0.9);
 }
 .seat-cell.occupied {
   background: var(--occ);

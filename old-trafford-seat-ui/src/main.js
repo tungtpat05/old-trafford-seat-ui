@@ -1,20 +1,25 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { StadiumCameraController } from "./stadium_controller.js";
 import { StadiumMapUI } from "./stadium_map_ui.js";
 
-const COLOR_AVAIL = new THREE.Color(0x22c55e);
-const COLOR_VIP = new THREE.Color(0xf59e0b);
-const COLOR_OCCUPIED = new THREE.Color(0x2f3540);
+const COLOR_AVAIL = new THREE.Color(0xc8141e);
+const COLOR_WHITE_LETTER = new THREE.Color(0xf1f5f9);
+const COLOR_VIP = new THREE.Color(0x7c1229);
+const COLOR_OCCUPIED = new THREE.Color(0x282d38);
 const COLOR_SELECTED = new THREE.Color(0x38bdf8);
-const COLOR_HOVER = new THREE.Color(0xe0f2fe);
+const COLOR_HOVER = new THREE.Color(0xffe4e6);
 const _seatColorScratch = new THREE.Color();
 
 function buildStadiumPMREM(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.add(new THREE.HemisphereLight(0x88bef0, 0x4c5842, 2.0));
+  envScene.add(new THREE.HemisphereLight(0x162442, 0x0a0d14, 1.15));
   const tex = pmrem.fromScene(envScene, 0.04).texture;
   pmrem.dispose();
   return tex;
@@ -34,50 +39,66 @@ async function main() {
 
   // WebGL2 Renderer
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 0.98;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.96;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x90bee6);
-  scene.fog = new THREE.FogExp2(0xa5cbe8, 0.0011);
+  scene.background = new THREE.Color(0x04070e);
+  scene.fog = new THREE.FogExp2(0x04070e, 0.0044);
 
-  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 650);
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 720);
 
-  // Lighting: Afternoon Daylight Rig matched to Cycles baked lightmaps
-  const hemiLight = new THREE.HemisphereLight(0xb2d6ff, 0x3b4a35, 0.85);
+  // Night Matchday Floodlight Rig + Subtle Zenith Contact Shadows
+  const hemiLight = new THREE.HemisphereLight(0x4b6a9c, 0x10141c, 0.55);
   scene.add(hemiLight);
 
-  const keySun = new THREE.DirectionalLight(0xfff5e2, 2.35);
-  keySun.position.set(-60, 95, 75);
+  const keySun = new THREE.DirectionalLight(0xeef4ff, 0.85);
+  keySun.position.set(12, 135, 18);
   keySun.castShadow = true;
   keySun.shadow.mapSize.set(2048, 2048);
-  keySun.shadow.camera.near = 15;
+  keySun.shadow.camera.near = 25;
   keySun.shadow.camera.far = 260;
   keySun.shadow.camera.left = -98;
   keySun.shadow.camera.right = 98;
   keySun.shadow.camera.top = 90;
   keySun.shadow.camera.bottom = -90;
-  keySun.shadow.bias = -0.0004;
+  keySun.shadow.bias = -0.0005;
   keySun.shadow.normalBias = 0.04;
   scene.add(keySun);
 
-  const fillLight = new THREE.DirectionalLight(0xd4e6ff, 0.55);
-  fillLight.position.set(70, 55, -60);
-  scene.add(fillLight);
+  const pitchFlood = new THREE.PointLight(0xf6f9ff, 2200, 175, 1.4);
+  pitchFlood.position.set(0, 38, 0);
+  scene.add(pitchFlood);
 
   const envTex = buildStadiumPMREM(renderer);
   scene.environment = envTex;
 
-  setProgress(25, "Loading 46 seating blocks & 7,650 seats...");
+  // Postprocessing: HDR RenderPass + Crisp Selective UnrealBloomPass + OutputPass
+  const composerTarget = new THREE.WebGLRenderTarget(
+    Math.floor(window.innerWidth * dpr),
+    Math.floor(window.innerHeight * dpr),
+    { type: THREE.HalfFloatType, samples: 2 }
+  );
+  const composer = new EffectComposer(renderer, composerTarget);
+  composer.setPixelRatio(dpr);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.24, 0.40, 1.08);
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+
+  setProgress(25, "Loading 46 seating blocks & stadium layout...");
   const manifestRes = await fetch("/data/stadium_manifest.json");
   const manifest = await manifestRes.json();
+  const totalSeatsCount = manifest.blocks.reduce((acc, b) => acc + (b.total_seats || 0), 0);
 
   const blockById = new Map();
   const standById = new Map();
@@ -96,33 +117,40 @@ async function main() {
     return tex;
   };
 
-  setProgress(52, "Loading Old Trafford 3D stadium, PBR textures & lightmaps...");
-  const [stadiumGltf, blocksGltf, seatGltf, lmRisers, lmPitch] = await Promise.all([
+  setProgress(52, "Loading Old Trafford 3D night stadium & baked lightmaps...");
+  const [stadiumGltf, blocksGltf, seatGltf, seatVipGltf, lmRisers, lmPitch, lmPlaza] = await Promise.all([
     loader.loadAsync("/assets/old_trafford_stadium.glb"),
     loader.loadAsync("/assets/old_trafford_blocks.glb"),
     loader.loadAsync("/assets/stadium_seat.glb"),
+    loader.loadAsync("/assets/stadium_seat_vip.glb"),
     texLoader.loadAsync("/assets/lightmaps/lm_risers.jpg").then(prepLightmapTex),
     texLoader.loadAsync("/assets/lightmaps/lm_pitch.jpg").then(prepLightmapTex),
+    texLoader.loadAsync("/assets/lightmaps/lm_plaza.jpg").then(prepLightmapTex),
   ]);
 
-  // Apply Cycles-baked UV1 lightmaps to concrete risers & pitch without cross-mesh contamination
+  // Apply Cycles-baked UV1 night lightmaps (risers, pitch, outer forecourt plaza)
   stadiumGltf.scene.traverse((obj) => {
     if (!obj.isMesh) return;
-    const isRisers = obj.name.includes("OT_Risers_Baked") || obj.parent?.name?.includes("OT_Risers_Baked");
-    const isPitch = obj.name.includes("OT_Pitch_Baked") || obj.parent?.name?.includes("OT_Pitch_Baked");
+    const nodeName = obj.name + " " + (obj.parent?.name || "");
+    const isRisers = nodeName.includes("OT_Risers_Baked");
+    const isPitch = nodeName.includes("OT_Pitch_Baked");
+    const isPlaza = nodeName.includes("OT_Plaza_Baked");
     const hasUv1 = Boolean(obj.geometry?.attributes?.uv1);
 
-    obj.castShadow = !isPitch;
+    const hasTransparentMat = Array.isArray(obj.material)
+      ? obj.material.some((m) => m?.transparent)
+      : Boolean(obj.material?.transparent);
+    obj.castShadow = !(isPitch || isPlaza || hasTransparentMat);
     obj.receiveShadow = true;
 
     const applyMat = (m) => {
       if (!m) return m;
-      m.envMapIntensity = isRisers || isPitch ? 0.35 : 0.6;
-      if ((isRisers || isPitch) && hasUv1) {
+      m.envMapIntensity = isRisers || isPitch || isPlaza ? 0.22 : 0.45;
+      if ((isRisers || isPitch || isPlaza) && hasUv1) {
         const cloned = m.clone();
-        cloned.lightMap = isRisers ? lmRisers : lmPitch;
-        cloned.lightMapIntensity = isRisers ? 1.2 : 1.05;
-        cloned.envMapIntensity = 0.32;
+        cloned.lightMap = isRisers ? lmRisers : isPitch ? lmPitch : lmPlaza;
+        cloned.lightMapIntensity = isRisers ? 1.15 : isPitch ? 1.25 : 1.55;
+        cloned.envMapIntensity = 0.18;
         cloned.needsUpdate = true;
         return cloned;
       }
@@ -168,41 +196,116 @@ async function main() {
   });
   scene.add(blockGroup);
 
-  // Merge seat prototype parts by material into clean InstancedMesh layers
-  setProgress(82, "Building 3D InstancedMesh seat rig...");
-  const seatParts = [];
-  const partGeoms = { shell: [], frame: [] };
-  seatGltf.scene.updateMatrixWorld(true);
-  seatGltf.scene.traverse((n) => {
-    if (!n.isMesh) return;
-    let g = n.geometry.clone();
-    g.applyMatrix4(n.matrixWorld);
-    if (g.index) g = g.toNonIndexed();
-    // Strip extra attributes beyond position/normal so mergeGeometries never fails on UV mismatch
-    for (const attr of Object.keys(g.attributes)) {
-      if (attr !== "position" && attr !== "normal") g.deleteAttribute(attr);
+  // Merge Colosseum Standard & VIP Seat Prototypes into InstancedMesh layer packs
+  setProgress(82, "Building 22,160-seat red stadium bowl...");
+  function buildSeatPartLayers(gltfScene) {
+    const layers = [];
+    const bucket = { shell: [], badge: [], frame: [] };
+    gltfScene.updateMatrixWorld(true);
+    gltfScene.traverse((n) => {
+      if (!n.isMesh) return;
+      let g = n.geometry.clone();
+      g.applyMatrix4(n.matrixWorld);
+      if (g.index) g = g.toNonIndexed();
+      for (const attr of Object.keys(g.attributes)) {
+        if (attr !== "position" && attr !== "normal") g.deleteAttribute(attr);
+      }
+      if (n.name.includes("Frame")) bucket.frame.push(g);
+      else if (n.name.includes("NumberDisc")) bucket.badge.push(g);
+      else bucket.shell.push(g);
+    });
+    if (bucket.shell.length > 0) {
+      layers.push({
+        key: "shell",
+        geometry: mergeGeometries(bucket.shell, false),
+        material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.36, metalness: 0.06 }),
+        isRaycast: true,
+      });
     }
-    if (n.name.includes("Frame")) partGeoms.frame.push(g);
-    else partGeoms.shell.push(g);
-  });
-
-  if (partGeoms.shell.length > 0) {
-    const mergedShell = mergeGeometries(partGeoms.shell, false);
-    seatParts.push({
-      key: "shell",
-      geometry: mergedShell,
-      material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.05 }),
-      isRaycast: true,
-    });
+    if (bucket.badge.length > 0) {
+      layers.push({
+        key: "badge",
+        geometry: mergeGeometries(bucket.badge, false),
+        material: new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.08 }),
+        isRaycast: false,
+      });
+    }
+    if (bucket.frame.length > 0) {
+      layers.push({
+        key: "frame",
+        geometry: mergeGeometries(bucket.frame, false),
+        material: new THREE.MeshStandardMaterial({ color: 0x16191f, roughness: 0.38, metalness: 0.78 }),
+        isRaycast: false,
+      });
+    }
+    return layers;
   }
-  if (partGeoms.frame.length > 0) {
-    const mergedFrame = mergeGeometries(partGeoms.frame, false);
-    seatParts.push({
-      key: "frame",
-      geometry: mergedFrame,
-      material: new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.38, metalness: 0.78 }),
-      isRaycast: false,
-    });
+
+  const stdSeatParts = buildSeatPartLayers(seatGltf.scene);
+  const vipSeatParts = buildSeatPartLayers(seatVipGltf.scene);
+
+  // Full-Stadium Overview Red Bowl InstancedMesh (low-poly proxy for all ~22k seats + white lettering)
+  const proxyPan = new THREE.BoxGeometry(0.42, 0.055, 0.34);
+  proxyPan.translate(0, 0.44, 0.02);
+  const proxyBack = new THREE.BoxGeometry(0.42, 0.38, 0.055);
+  proxyBack.rotateX(THREE.MathUtils.degToRad(10));
+  proxyBack.translate(0, 0.62, -0.17);
+  const overviewSeatGeo = mergeGeometries([proxyPan, proxyBack], false);
+  const overviewSeatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.05 });
+
+  const overviewBowlMesh = new THREE.InstancedMesh(overviewSeatGeo, overviewSeatMat, Math.max(1, totalSeatsCount));
+  overviewBowlMesh.name = "OT_OverviewRedBowl";
+  overviewBowlMesh.castShadow = false;
+  overviewBowlMesh.receiveShadow = true;
+
+  const overviewBlockSlices = new Map(); // blockId -> { start, count }
+  const overviewSeatMatrices = new Array(totalSeatsCount);
+  const dummy = new THREE.Object3D();
+  const hiddenMat = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  let ovCursor = 0;
+  for (const b of manifest.blocks) {
+    const start = ovCursor;
+    const seats = b.seats || [];
+    for (let i = 0; i < seats.length; i++) {
+      const s = seats[i];
+      dummy.position.set(s.x, s.z, -s.y);
+      dummy.rotation.set(0, THREE.MathUtils.degToRad(s.yaw), 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      overviewSeatMatrices[ovCursor] = dummy.matrix.clone();
+      overviewBowlMesh.setMatrixAt(ovCursor, overviewSeatMatrices[ovCursor]);
+
+      const irr = THREE.MathUtils.clamp(s.irr ?? 0.85, 0.45, 1.15);
+      const shade = 0.44 + 0.66 * irr;
+      const baseC = s.wt === 1 ? COLOR_WHITE_LETTER : (s.st === "vip" ? COLOR_VIP : COLOR_AVAIL);
+      _seatColorScratch.copy(baseC).multiplyScalar(shade);
+      overviewBowlMesh.setColorAt(ovCursor, _seatColorScratch);
+      ovCursor++;
+    }
+    overviewBlockSlices.set(b.id, { start, count: seats.length });
+  }
+  overviewBowlMesh.instanceMatrix.needsUpdate = true;
+  if (overviewBowlMesh.instanceColor) overviewBowlMesh.instanceColor.needsUpdate = true;
+  overviewBowlMesh.computeBoundingSphere();
+  scene.add(overviewBowlMesh);
+
+  let hiddenOverviewBlockId = null;
+  function setHiddenOverviewBlock(blockId) {
+    if (hiddenOverviewBlockId && overviewBlockSlices.has(hiddenOverviewBlockId)) {
+      const prev = overviewBlockSlices.get(hiddenOverviewBlockId);
+      for (let i = prev.start; i < prev.start + prev.count; i++) {
+        overviewBowlMesh.setMatrixAt(i, overviewSeatMatrices[i]);
+      }
+    }
+    hiddenOverviewBlockId = blockId;
+    if (blockId && overviewBlockSlices.has(blockId)) {
+      const cur = overviewBlockSlices.get(blockId);
+      for (let i = cur.start; i < cur.start + cur.count; i++) {
+        overviewBowlMesh.setMatrixAt(i, hiddenMat);
+      }
+    }
+    overviewBowlMesh.instanceMatrix.needsUpdate = true;
   }
 
   // Active Block InstancedMesh state
@@ -213,9 +316,6 @@ async function main() {
   let hoveredBlockId = null;
   let hoveredSeatIdx = -1;
   const selectedSeats = new Map(); // seatId -> { seat, block }
-
-  const dummy = new THREE.Object3D();
-  const hiddenMat = new THREE.Matrix4().makeScale(0, 0, 0);
 
   // UI References
   const btnBackOverview = document.getElementById("btn-back-overview");
@@ -246,15 +346,16 @@ async function main() {
   }
 
   function getSeatDisplayColor(seat, idx) {
-    const irr = THREE.MathUtils.clamp(seat.irr ?? 0.9, 0.45, 1.2);
+    const irr = THREE.MathUtils.clamp(seat.irr ?? 0.85, 0.45, 1.15);
     if (idx === hoveredSeatIdx && seat.st !== "occupied") {
-      return _seatColorScratch.copy(COLOR_HOVER).multiplyScalar(0.92 + 0.08 * irr);
+      return _seatColorScratch.copy(COLOR_HOVER).multiplyScalar(0.95 + 0.05 * irr);
     }
     if (selectedSeats.has(seat.id)) {
-      return _seatColorScratch.copy(COLOR_SELECTED).multiplyScalar(0.86 + 0.14 * irr);
+      return _seatColorScratch.copy(COLOR_SELECTED).multiplyScalar(0.88 + 0.12 * irr);
     }
-    const shade = 0.56 + 0.52 * irr;
+    const shade = 0.50 + 0.58 * irr;
     if (seat.st === "occupied") return _seatColorScratch.copy(COLOR_OCCUPIED).multiplyScalar(shade);
+    if (seat.wt === 1) return _seatColorScratch.copy(COLOR_WHITE_LETTER).multiplyScalar(shade);
     if (seat.st === "vip") return _seatColorScratch.copy(COLOR_VIP).multiplyScalar(shade);
     return _seatColorScratch.copy(COLOR_AVAIL).multiplyScalar(shade);
   }
@@ -295,7 +396,8 @@ async function main() {
       activeSeatBaseMatrices[i] = dummy.matrix.clone();
     }
 
-    for (const part of seatParts) {
+    const partsToUse = block.is_vip || block.category?.includes("VIP") ? vipSeatParts : stdSeatParts;
+    for (const part of partsToUse) {
       const inst = new THREE.InstancedMesh(part.geometry, part.material, count);
       inst.name = `BlockSeats_${block.id}_${part.key}`;
       inst.castShadow = true;
@@ -324,8 +426,8 @@ async function main() {
       } else {
         mesh.visible = true;
         const isHovered = bId === hoveredBlockId;
-        mesh.material.opacity = inOverview ? (isHovered ? 0.72 : 0.36) : 0.14;
-        mesh.material.emissiveIntensity = isHovered ? 1.1 : 0.4;
+        mesh.material.opacity = inOverview ? (isHovered ? 0.58 : 0.13) : 0.08;
+        mesh.material.emissiveIntensity = isHovered ? 1.15 : 0.25;
       }
     }
   }
@@ -337,6 +439,7 @@ async function main() {
   function enterOverview(standObj = null) {
     activeBlock = null;
     clearActiveSeatInstances();
+    setHiddenOverviewBlock(null);
     renderer.shadowMap.needsUpdate = true;
     controller.focusOverview(standObj);
     mapUI.showOverview(null);
@@ -349,6 +452,7 @@ async function main() {
   function enterBlock(block) {
     if (!block) return;
     activeBlock = block;
+    setHiddenOverviewBlock(block.id);
     spawnBlockSeats3D(block);
     controller.focusBlock(block);
     mapUI.showBlockDetail(block);
@@ -362,6 +466,7 @@ async function main() {
     if (!seat) return;
     if (block && (!activeBlock || activeBlock.id !== block.id)) {
       activeBlock = block;
+      setHiddenOverviewBlock(block.id);
       spawnBlockSeats3D(block);
       mapUI.showBlockDetail(block);
     }
@@ -396,7 +501,7 @@ async function main() {
 
     if (m === "overview") {
       breadcrumbLabel.textContent = "Step 1: Select a section (Block) in 3D or on the map";
-      hudTelemetry.textContent = "7,650 seats · 46 blocks";
+      hudTelemetry.textContent = `${totalSeatsCount.toLocaleString()} seats · ${manifest.blocks.length} blocks`;
     } else if (m === "block" && activeBlock) {
       breadcrumbLabel.textContent = `Step 2: ${activeBlock.stand_name} · Block ${activeBlock.id} (£${activeBlock.price_gbp})`;
       hudTelemetry.textContent = `${activeBlock.id} · ${activeBlock.available_seats}/${activeBlock.total_seats} open`;
@@ -613,11 +718,12 @@ async function main() {
     camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+    composer.setSize(window.innerWidth, window.innerHeight);
   });
 
   // Render first frame & dismiss loading curtain
   setProgress(100, "Ready");
-  renderer.render(scene, camera);
+  composer.render();
   setTimeout(() => {
     curtain.classList.add("hidden");
   }, 180);
@@ -628,7 +734,7 @@ async function main() {
     const dt = (now - lastTime) * 0.001;
     lastTime = now;
     controller.update(dt);
-    renderer.render(scene, camera);
+    composer.render();
   }
   requestAnimationFrame(animate);
 }

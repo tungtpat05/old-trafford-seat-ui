@@ -222,6 +222,8 @@ export class StadiumMapUI {
 
   renderBlockSeatGrid(block) {
     this.seatGridEl.innerHTML = "";
+    this.seatGridEl.scrollLeft = 0;
+    this.seatGridEl.scrollTop = 0;
     this._cellBySeatId.clear();
 
     const rowsMap = new Map();
