@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Old Trafford 3D · Seat Explorer UI</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23da291c'/%3E%3Crect x='5' y='8' width='22' height='16' rx='2' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='none' stroke='%23ffffff' stroke-width='1.8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <canvas id="webgl-canvas" aria-label="Old Trafford 3D Viewport"></canvas>
+
+  <!-- Floating Hover Tooltip in 3D -->
+  <div id="hover-pill" hidden></div>
+
+  <!-- Top-Left Breadcrumb & Stand Quick-Jump -->
+  <header id="top-bar">
+    <div class="brand-row">
+      <div class="crest-dot" aria-hidden="true"></div>
+      <div>
+        <div class="brand-kicker">THEATRE OF DREAMS · UI PROTOTYPE</div>
+        <h1 class="brand-title">Old Trafford 3D Seat Explorer</h1>
+      </div>
+    </div>
+
+    <div class="breadcrumb-row">
+      <button type="button" id="btn-back-overview" class="crumb-btn" hidden>
+        &larr; Full Stadium
+      </button>
+      <button type="button" id="btn-back-block" class="crumb-btn" hidden>
+        &larr; Back to Block
+      </button>
+      <span id="breadcrumb-label" class="crumb-label">Step 1: Select a section (Block) in 3D or on the map</span>
+    </div>
+
+    <div class="stand-pills" role="group" aria-label="Quick stand navigation">
+      <button type="button" class="stand-pill active" data-stand="ALL">All Stands</button>
+      <button type="button" class="stand-pill" data-stand="NORTH">North · Ferguson</button>
+      <button type="button" class="stand-pill" data-stand="SOUTH">South · Charlton</button>
+      <button type="button" class="stand-pill" data-stand="WEST">Stretford End</button>
+      <button type="button" class="stand-pill" data-stand="EAST">East Stand</button>
+    </div>
+  </header>
+
+  <!-- Right Panel: 2-Stage 2D Map (Blocks -> Block Seat Grid) & Mock Ticket Tray -->
+  <aside id="side-drawer" aria-label="Section and seat selector">
+    <div class="drawer-head">
+      <div>
+        <div id="drawer-step-badge" class="step-badge">STEP 1 / 2 · SELECT SECTION</div>
+        <div id="drawer-title" class="drawer-title">Old Trafford 46-Block Map</div>
+      </div>
+      <button type="button" id="btn-toggle-drawer" class="icon-btn" title="Collapse / Expand">&minus;</button>
+    </div>
+
+    <div id="drawer-body" class="drawer-body">
+      <!-- Legend -->
+      <div class="legend-row" id="legend-blocks">
+        <span class="leg"><i class="sw sw-block"></i>Standard</span>
+        <span class="leg"><i class="sw sw-vip"></i>VIP / Hospitality</span>
+        <span class="leg"><i class="sw sw-active"></i>Active</span>
+      </div>
+      <div class="legend-row" id="legend-seats" hidden>
+        <span class="leg"><i class="sw sw-avail"></i>Available</span>
+        <span class="leg"><i class="sw sw-vip"></i>VIP</span>
+        <span class="leg"><i class="sw sw-occ"></i>Occupied</span>
+        <span class="leg"><i class="sw sw-sel"></i>Selected</span>
+      </div>
+
+      <!-- Stage 1: Full Stadium SVG Map -->
+      <div id="stage-map-wrap" class="map-wrap">
+        <svg id="stadium-map-svg" viewBox="-96 -82 192 172" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Old Trafford 2D Block Map"></svg>
+        <div id="map-tooltip" hidden></div>
+      </div>
+
+      <!-- Stage 2: Selected Block Info + 2D Seat Grid -->
+      <div id="stage-block-wrap" class="block-wrap" hidden>
+        <div id="block-meta-card" class="meta-card"></div>
+        <div class="pitch-indicator">&darr; PITCH DIRECTION &darr;</div>
+        <div id="block-seat-grid" class="seat-grid-scroll"></div>
+      </div>
+
+      <!-- Selected Seats Tray (UI Preview Only) -->
+      <div class="ticket-tray">
+        <div class="tray-head">
+          <span id="tray-count">Selected Seats (0)</span>
+          <button type="button" id="btn-clear-seats" class="link-btn" hidden>Clear all</button>
+        </div>
+        <div id="tray-list" class="tray-list">
+          <div class="tray-empty">Select a block, then click any seat in 3D or on the seat grid to add it here.</div>
+        </div>
+        <div class="tray-foot">
+          <div class="tray-total">
+            <span>Subtotal (UI Mock)</span>
+            <strong id="tray-total-price">&pound;0</strong>
+          </div>
+          <button type="button" id="btn-preview-ui" class="primary-btn" disabled>Review Summary (UI)</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom Floating HUD Capsule -->
+  <div id="hud-capsule" role="toolbar" aria-label="View mode controls">
+    <button type="button" id="btn-mode-overview" class="hud-btn active">Overview</button>
+    <button type="button" id="btn-mode-block" class="hud-btn" disabled>Section</button>
+    <button type="button" id="btn-mode-pov" class="hud-btn" disabled>Seat POV</button>
+    <span class="hud-sep"></span>
+    <span id="hud-telemetry" class="hud-mono">7,650 seats · 46 blocks</span>
+  </div>
+
+  <!-- UI-Only Confirmation Modal -->
+  <div id="ui-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <h2 id="modal-title">Selected Seats Summary (UI Preview)</h2>
+        <button type="button" id="btn-close-modal" class="icon-btn">&times;</button>
+      </div>
+      <p class="modal-note">This is a 2-stage interactive UI prototype (Section &rarr; Seat). No real booking or payment is processed.</p>
+      <div id="modal-seats-body" class="modal-list"></div>
+      <div class="modal-foot">
+        <strong id="modal-total">Total: &pound;0</strong>
+        <button type="button" id="btn-modal-ok" class="primary-btn">Close Preview</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Curtain -->
+  <div id="loading-curtain">
+    <div class="curtain-inner">
+      <div class="curtain-kicker">MANCHESTER UNITED · OLD TRAFFORD</div>
+      <div class="curtain-title">Theatre of Dreams 3D</div>
+      <div class="curtain-status" id="loading-status">Loading stadium geometry &amp; 46 seating blocks&hellip;</div>
+      <div class="curtain-bar-track"><div class="curtain-bar-fill" id="loading-bar"></div></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

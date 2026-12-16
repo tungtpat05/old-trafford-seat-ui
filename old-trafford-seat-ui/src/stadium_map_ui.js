@@ -1,0 +1,298 @@
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+export class StadiumMapUI {
+  constructor({
+    svgEl,
+    tooltipEl,
+    stageMapWrap,
+    stageBlockWrap,
+    blockMetaCard,
+    seatGridEl,
+    legendBlocksEl,
+    legendSeatsEl,
+    drawerBadgeEl,
+    drawerTitleEl,
+    trayCountEl,
+    trayListEl,
+    trayTotalEl,
+    btnClearSeats,
+    btnPreviewUi,
+    onSelectBlock,
+    onToggleSeat,
+    onPreviewSeatPov,
+  }) {
+    this.svgEl = svgEl;
+    this.tooltipEl = tooltipEl;
+    this.stageMapWrap = stageMapWrap;
+    this.stageBlockWrap = stageBlockWrap;
+    this.blockMetaCard = blockMetaCard;
+    this.seatGridEl = seatGridEl;
+    this.legendBlocksEl = legendBlocksEl;
+    this.legendSeatsEl = legendSeatsEl;
+    this.drawerBadgeEl = drawerBadgeEl;
+    this.drawerTitleEl = drawerTitleEl;
+    this.trayCountEl = trayCountEl;
+    this.trayListEl = trayListEl;
+    this.trayTotalEl = trayTotalEl;
+    this.btnClearSeats = btnClearSeats;
+    this.btnPreviewUi = btnPreviewUi;
+
+    this.onSelectBlock = onSelectBlock;
+    this.onToggleSeat = onToggleSeat;
+    this.onPreviewSeatPov = onPreviewSeatPov;
+
+    this.blocks = [];
+    this.standFilter = "ALL";
+    this.activeBlock = null;
+    this.activePovSeatId = null;
+    this.selectedSeats = new Map();
+    this._polyByBlockId = new Map();
+    this._cellBySeatId = new Map();
+  }
+
+  setBlocks(blocks) {
+    this.blocks = blocks || [];
+    this.renderStadiumSVG();
+  }
+
+  setStandFilter(standId) {
+    this.standFilter = standId || "ALL";
+    this._syncBlockStyles();
+  }
+
+  showOverview(activeBlock = null) {
+    this.activeBlock = activeBlock;
+    this.stageMapWrap.hidden = false;
+    this.stageBlockWrap.hidden = true;
+    this.legendBlocksEl.hidden = false;
+    this.legendSeatsEl.hidden = true;
+    this.drawerBadgeEl.textContent = "STEP 1 / 2 · SELECT SECTION";
+    this.drawerTitleEl.textContent = `Old Trafford ${this.blocks.length}-Block Map`;
+    this._syncBlockStyles();
+  }
+
+  showBlockDetail(block) {
+    this.activeBlock = block;
+    this.stageMapWrap.hidden = true;
+    this.stageBlockWrap.hidden = false;
+    this.legendBlocksEl.hidden = true;
+    this.legendSeatsEl.hidden = false;
+    this.drawerBadgeEl.textContent = `STEP 2 / 2 · ${block.stand_name.toUpperCase()}`;
+    this.drawerTitleEl.textContent = `Block ${block.id} · ${block.tier}`;
+
+    this.blockMetaCard.innerHTML = `
+      <div><strong>${block.stand_name}</strong> &middot; ${block.category}</div>
+      <div style="color:#9ca3af;margin-top:2px;">
+        Mock Price: <strong style="color:#fbbf24;">&pound;${block.price_gbp}</strong> &middot;
+        <strong style="color:#4ade80;">${block.available_seats}</strong> / ${block.total_seats} open
+      </div>
+    `;
+
+    this.renderBlockSeatGrid(block);
+  }
+
+  setActivePovSeat(seatId) {
+    this.activePovSeatId = seatId;
+    for (const [id, btn] of this._cellBySeatId.entries()) {
+      btn.classList.toggle("pov-active", id === seatId);
+    }
+  }
+
+  syncSelectedSeats(selectedMap) {
+    this.selectedSeats = selectedMap;
+    for (const [id, btn] of this._cellBySeatId.entries()) {
+      btn.classList.toggle("selected", this.selectedSeats.has(id));
+    }
+    this._renderTray();
+  }
+
+  renderStadiumSVG() {
+    while (this.svgEl.firstChild) this.svgEl.removeChild(this.svgEl.firstChild);
+    this._polyByBlockId.clear();
+
+    const gPitch = document.createElementNS(SVG_NS, "g");
+    const pitchBg = document.createElementNS(SVG_NS, "rect");
+    pitchBg.setAttribute("x", "-54");
+    pitchBg.setAttribute("y", "-36");
+    pitchBg.setAttribute("width", "108");
+    pitchBg.setAttribute("height", "72");
+    pitchBg.setAttribute("rx", "2");
+    pitchBg.setAttribute("fill", "#165324");
+    pitchBg.setAttribute("stroke", "rgba(255,255,255,0.45)");
+    pitchBg.setAttribute("stroke-width", "0.7");
+    gPitch.appendChild(pitchBg);
+
+    const midLine = document.createElementNS(SVG_NS, "line");
+    midLine.setAttribute("x1", "0");
+    midLine.setAttribute("y1", "-36");
+    midLine.setAttribute("x2", "0");
+    midLine.setAttribute("y2", "36");
+    midLine.setAttribute("stroke", "rgba(255,255,255,0.45)");
+    midLine.setAttribute("stroke-width", "0.6");
+    gPitch.appendChild(midLine);
+
+    const circle = document.createElementNS(SVG_NS, "circle");
+    circle.setAttribute("cx", "0");
+    circle.setAttribute("cy", "0");
+    circle.setAttribute("r", "9.15");
+    circle.setAttribute("fill", "none");
+    circle.setAttribute("stroke", "rgba(255,255,255,0.45)");
+    circle.setAttribute("stroke-width", "0.6");
+    gPitch.appendChild(circle);
+
+    const pitchLbl = document.createElementNS(SVG_NS, "text");
+    pitchLbl.setAttribute("x", "0");
+    pitchLbl.setAttribute("y", "2");
+    pitchLbl.setAttribute("text-anchor", "middle");
+    pitchLbl.setAttribute("fill", "rgba(255,255,255,0.65)");
+    pitchLbl.setAttribute("font-size", "6");
+    pitchLbl.setAttribute("font-weight", "700");
+    pitchLbl.setAttribute("letter-spacing", "1");
+    pitchLbl.textContent = "OLD TRAFFORD";
+    gPitch.appendChild(pitchLbl);
+    this.svgEl.appendChild(gPitch);
+
+    const labels = [
+      { x: 0, y: -79, txt: "SIR ALEX FERGUSON STAND (NORTH)" },
+      { x: 0, y: 65, txt: "SIR BOBBY CHARLTON STAND (SOUTH)" },
+      { x: -89, y: 0, txt: "STRETFORD END", rot: -90 },
+      { x: 89, y: 0, txt: "EAST STAND", rot: 90 },
+    ];
+    for (const l of labels) {
+      const t = document.createElementNS(SVG_NS, "text");
+      t.setAttribute("x", String(l.x));
+      t.setAttribute("y", String(l.y));
+      t.setAttribute("text-anchor", "middle");
+      t.setAttribute("fill", "rgba(255,255,255,0.52)");
+      t.setAttribute("font-size", "4.3");
+      t.setAttribute("font-weight", "600");
+      if (l.rot) t.setAttribute("transform", `rotate(${l.rot} ${l.x} ${l.y})`);
+      t.textContent = l.txt;
+      this.svgEl.appendChild(t);
+    }
+
+    const gBlocks = document.createElementNS(SVG_NS, "g");
+    for (const block of this.blocks) {
+      const poly = document.createElementNS(SVG_NS, "polygon");
+      const pts = block.poly.map(([px, py]) => `${px},${-py}`).join(" ");
+      poly.setAttribute("points", pts);
+      poly.setAttribute("class", "block-poly");
+
+      poly.addEventListener("pointerenter", (ev) => this._showMapTooltip(block, ev));
+      poly.addEventListener("pointermove", (ev) => this._showMapTooltip(block, ev));
+      poly.addEventListener("pointerleave", () => {
+        this.tooltipEl.hidden = true;
+      });
+      poly.addEventListener("click", () => {
+        this.tooltipEl.hidden = true;
+        this.onSelectBlock(block);
+      });
+
+      gBlocks.appendChild(poly);
+      this._polyByBlockId.set(block.id, poly);
+    }
+    this.svgEl.appendChild(gBlocks);
+    this._syncBlockStyles();
+  }
+
+  _syncBlockStyles() {
+    for (const block of this.blocks) {
+      const poly = this._polyByBlockId.get(block.id);
+      if (!poly) continue;
+      const isVip = block.category.includes("VIP");
+      const isActive = this.activeBlock?.id === block.id;
+      const matchesStand = this.standFilter === "ALL" || block.stand_id === this.standFilter;
+
+      let fill = isVip ? "rgba(245, 158, 11, 0.72)" : "rgba(218, 41, 28, 0.65)";
+      if (isActive) fill = "rgba(56, 189, 248, 0.85)";
+      poly.setAttribute("fill", fill);
+      poly.setAttribute("stroke", isActive ? "#ffffff" : "rgba(255,255,255,0.35)");
+      poly.setAttribute("stroke-width", isActive ? "0.9" : "0.4");
+      poly.setAttribute("opacity", matchesStand ? "1" : "0.22");
+    }
+  }
+
+  _showMapTooltip(block, ev) {
+    const rect = this.stageMapWrap.getBoundingClientRect();
+    this.tooltipEl.innerHTML = `<strong>${block.id}</strong> &middot; ${block.tier} &middot; &pound;${block.price_gbp} (${block.available_seats} open)`;
+    this.tooltipEl.style.left = `${ev.clientX - rect.left}px`;
+    this.tooltipEl.style.top = `${ev.clientY - rect.top}px`;
+    this.tooltipEl.hidden = false;
+  }
+
+  renderBlockSeatGrid(block) {
+    this.seatGridEl.innerHTML = "";
+    this._cellBySeatId.clear();
+
+    const rowsMap = new Map();
+    for (const seat of block.seats) {
+      if (!rowsMap.has(seat.r)) rowsMap.set(seat.r, []);
+      rowsMap.get(seat.r).push(seat);
+    }
+
+    for (const [rowName, rowSeats] of rowsMap.entries()) {
+      const rowDiv = document.createElement("div");
+      rowDiv.className = "seat-row";
+
+      const lbl = document.createElement("span");
+      lbl.className = "seat-row-lbl";
+      lbl.textContent = rowName;
+      rowDiv.appendChild(lbl);
+
+      const cellsWrap = document.createElement("div");
+      cellsWrap.className = "seat-row-cells";
+
+      for (const seat of rowSeats) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `seat-cell ${seat.st}`;
+        if (this.selectedSeats.has(seat.id)) btn.classList.add("selected");
+        if (this.activePovSeatId === seat.id) btn.classList.add("pov-active");
+        btn.disabled = seat.st === "occupied";
+        btn.title = `${block.id} · Row ${seat.r} · Seat ${seat.n} (${seat.st === "occupied" ? "Occupied" : "£" + block.price_gbp})`;
+
+        btn.addEventListener("click", () => {
+          this.onToggleSeat(seat, block);
+        });
+
+        cellsWrap.appendChild(btn);
+        this._cellBySeatId.set(seat.id, btn);
+      }
+
+      rowDiv.appendChild(cellsWrap);
+      this.seatGridEl.appendChild(rowDiv);
+    }
+  }
+
+  _renderTray() {
+    const items = Array.from(this.selectedSeats.values());
+    this.trayCountEl.textContent = `Selected Seats (${items.length})`;
+    this.btnClearSeats.hidden = items.length === 0;
+    this.btnPreviewUi.disabled = items.length === 0;
+
+    if (items.length === 0) {
+      this.trayListEl.innerHTML = `<div class="tray-empty">Select a block, then click any seat in 3D or on the seat grid to add it here.</div>`;
+      this.trayTotalEl.innerHTML = "&pound;0";
+      return;
+    }
+
+    let total = 0;
+    this.trayListEl.innerHTML = "";
+    for (const { seat, block } of items) {
+      total += block.price_gbp;
+      const row = document.createElement("div");
+      row.className = "tray-item";
+      row.innerHTML = `
+        <span><strong>${block.id}</strong> &middot; Row ${seat.r}-${seat.n} &middot; &pound;${block.price_gbp}</span>
+        <div class="tray-item-actions">
+          <button type="button" class="mini-btn" title="Preview seat POV">Preview POV</button>
+          <button type="button" class="mini-del" title="Remove seat">&times;</button>
+        </div>
+      `;
+      row.querySelector(".mini-btn").addEventListener("click", () => this.onPreviewSeatPov(seat, block));
+      row.querySelector(".mini-del").addEventListener("click", () => this.onToggleSeat(seat, block));
+      this.trayListEl.appendChild(row);
+    }
+    this.trayTotalEl.innerHTML = `&pound;${total.toLocaleString()}`;
+  }
+}

@@ -1,0 +1,16 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+.vite/
+.vite-temp/
+
+# Blender backup / temp files (keep .blend)
+*.blend1
+*.blend2
+*.tmp
+
+# Environment / OS
+.env
+.env.*
+.DS_Store
+Thumbs.db
