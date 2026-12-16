@@ -838,6 +838,170 @@ join_list(truss_objs, "OT_Trusses")
 join_list(wall_objs, "OT_Walls")
 
 # ------------------------------------------------------------------------------
+# 7B. STANDING BACKLIT PHOTO LIGHTBOXES AT NORTH FORECOURT (3:4 PORTRAIT, 2x)
+# ------------------------------------------------------------------------------
+def build_photo_lightbox(obj_name, mat_prefix, photo_path, cx, cy=86.2, z_ground=-0.35, bottom_up_crop_frac=None):
+    import numpy as np
+    pw, ph = 5.40, 7.20        # exact 3:4 portrait matching Spa-Nail frame 2x scale
+    box_depth = 0.56
+    frame_t = 0.14
+    leg_h = 1.25
+    z_box_bot = z_ground + leg_h
+    z_box_mid = z_box_bot + frame_t + ph * 0.5
+    z_box_top = z_box_bot + ph + 2.0 * frame_t
+
+    m_lb_alu = make_simple_mat("OT_Lightbox_Alu", (0.72, 0.75, 0.79), roughness=0.28, metallic=0.82)
+
+    raw_name = f"{mat_prefix}_Raw"
+    if raw_name in bpy.data.images:
+        bpy.data.images.remove(bpy.data.images[raw_name])
+    raw_img = bpy.data.images.load(photo_path, check_existing=False)
+    raw_img.name = raw_name
+
+    rw, rh = raw_img.size
+    arr = np.array(raw_img.pixels[:], dtype=np.float32).reshape((rh, rw, 4))
+
+    # Optional center/weighted crop to exact 3:4 aspect so taller 9:16 portraits keep 1:1 proportions
+    target_h = int(round(rw * (ph / pw)))
+    if rh > target_h + 4:
+        offset_frac = 0.72 if bottom_up_crop_frac is None else bottom_up_crop_frac
+        y0 = int(round((rh - target_h) * offset_frac))
+        y0 = max(0, min(rh - target_h, y0))
+        arr = arr[y0:y0 + target_h, :, :]
+        rh = target_h
+        bpy.data.images.remove(raw_img)
+        src_img = bpy.data.images.new(f"{mat_prefix}_Base", width=rw, height=rh, alpha=False, float_buffer=False)
+        out_base = np.ones((rh, rw, 4), dtype=np.float32)
+        out_base[:, :, :3] = arr[:, :, :3]
+        src_img.pixels.foreach_set(out_base.ravel())
+    else:
+        src_img = raw_img
+        src_img.name = f"{mat_prefix}_Base"
+    src_img.pack()
+
+    # Build subdued internal tube-lamp illumination map (4 soft horizontal bands, peak < 1.0 to avoid blowout)
+    yy, xx = np.mgrid[0:rh, 0:rw]
+    nx = (xx / float(max(1, rw - 1))) * 2.0 - 1.0
+    ny = (yy / float(max(1, rh - 1))) * 2.0 - 1.0
+    tubes = 0.5 + 0.5 * np.cos(ny * math.pi * 4.0)
+    center_glow = np.exp(-0.45 * (nx * nx + 0.75 * ny * ny))
+    edge_soft = np.clip(1.0 - 0.14 * (np.maximum(np.abs(nx), np.abs(ny)) ** 4), 0.78, 1.0)
+    lamp_field = (0.72 + 0.14 * tubes + 0.12 * center_glow) * edge_soft
+
+    em_name = f"{mat_prefix}_Emissive"
+    if em_name in bpy.data.images:
+        bpy.data.images.remove(bpy.data.images[em_name])
+    em_img = bpy.data.images.new(em_name, width=rw, height=rh, alpha=False, float_buffer=False)
+    em_arr = np.ones((rh, rw, 4), dtype=np.float32)
+    em_arr[:, :, :3] = np.clip(arr[:, :, :3] * lamp_field[:, :, None], 0.0, 1.0)
+    em_img.pixels.foreach_set(em_arr.ravel())
+    em_img.pack()
+
+    m_lb_face = bpy.data.materials.get(mat_prefix) or bpy.data.materials.new(mat_prefix)
+    m_lb_face.use_nodes = True
+    nt = m_lb_face.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    bsdf.inputs["Roughness"].default_value = 0.20
+    bsdf.inputs["Metallic"].default_value = 0.0
+    bsdf.inputs["Emission Strength"].default_value = 0.76
+
+    uv_node = nt.nodes.new("ShaderNodeTexCoord")
+    tex_base = nt.nodes.new("ShaderNodeTexImage")
+    tex_base.image = src_img
+    tex_base.extension = "EXTEND"
+    nt.links.new(uv_node.outputs["UV"], tex_base.inputs["Vector"])
+    nt.links.new(tex_base.outputs["Color"], bsdf.inputs["Base Color"])
+
+    tex_em = nt.nodes.new("ShaderNodeTexImage")
+    tex_em.image = em_img
+    tex_em.extension = "EXTEND"
+    nt.links.new(uv_node.outputs["UV"], tex_em.inputs["Vector"])
+    nt.links.new(tex_em.outputs["Color"], bsdf.inputs["Emission Color"])
+
+    lb_mesh = bpy.data.meshes.new(obj_name)
+    bm = bmesh.new()
+    uv_lay = bm.loops.layers.uv.verify()
+
+    def add_local_box(sx, sy, sz, lx, ly, lz, mat_idx=0):
+        res = bmesh.ops.create_cube(bm, size=1.0)
+        verts = res["verts"]
+        bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=verts)
+        for v in verts:
+            v.co.x += cx + lx
+            v.co.y += cy + ly
+            v.co.z += lz
+        vset = set(verts)
+        for f in bm.faces:
+            if all(v in vset for v in f.verts):
+                f.material_index = mat_idx
+
+    cab_w = pw + 2.0 * frame_t
+    add_local_box(cab_w, box_depth, frame_t, 0.0, 0.0, z_box_top - frame_t * 0.5, 0)
+    add_local_box(cab_w, box_depth, frame_t, 0.0, 0.0, z_box_bot + frame_t * 0.5, 0)
+    add_local_box(frame_t, box_depth, ph, -pw * 0.5 - frame_t * 0.5, 0.0, z_box_mid, 0)
+    add_local_box(frame_t, box_depth, ph,  pw * 0.5 + frame_t * 0.5, 0.0, z_box_mid, 0)
+    add_local_box(pw, box_depth - 0.04, ph, 0.0, 0.0, z_box_mid, 0)
+
+    skid_len = 2.80
+    leg_span = pw * 0.40
+    for sx_sign in (-1.0, 1.0):
+        lx_leg = sx_sign * leg_span
+        add_local_box(0.14, skid_len, 0.10, lx_leg, 0.0, z_ground + 0.05, 0)
+        for ly_post in (-0.18, 0.18):
+            add_local_box(0.11, 0.11, leg_h + 0.10, lx_leg, ly_post, z_ground + (leg_h + 0.10) * 0.5, 0)
+        for fy in (-1.0, 1.0):
+            p1 = Vector((cx + lx_leg, cy + fy * 0.20, z_ground + leg_h * 0.70))
+            p2 = Vector((cx + lx_leg, cy + fy * (skid_len * 0.44), z_ground + 0.08))
+            d = p2 - p1
+            g_res = bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.048, radius2=0.048, depth=d.length)
+            rot_m = d.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+            mid_p = (p1 + p2) * 0.5
+            for v in g_res["verts"]:
+                v.co = rot_m @ v.co + mid_p
+
+    z0, z1 = z_box_mid - ph * 0.5, z_box_mid + ph * 0.5
+    yf = cy + box_depth * 0.5 + 0.008
+    yb = cy - box_depth * 0.5 - 0.008
+    vf0 = bm.verts.new((cx + pw * 0.5, yf, z0))
+    vf1 = bm.verts.new((cx - pw * 0.5, yf, z0))
+    vf2 = bm.verts.new((cx - pw * 0.5, yf, z1))
+    vf3 = bm.verts.new((cx + pw * 0.5, yf, z1))
+    ff = bm.faces.new((vf0, vf1, vf2, vf3))
+    ff.material_index = 1
+    for lp, uv in zip(ff.loops, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]):
+        lp[uv_lay].uv = uv
+
+    vb0 = bm.verts.new((cx - pw * 0.5, yb, z0))
+    vb1 = bm.verts.new((cx + pw * 0.5, yb, z0))
+    vb2 = bm.verts.new((cx + pw * 0.5, yb, z1))
+    vb3 = bm.verts.new((cx - pw * 0.5, yb, z1))
+    fb = bm.faces.new((vb0, vb1, vb2, vb3))
+    fb.material_index = 1
+    for lp, uv in zip(fb.loops, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]):
+        lp[uv_lay].uv = uv
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(lb_mesh)
+    bm.free()
+    lb_mesh.materials.append(m_lb_alu)
+    lb_mesh.materials.append(m_lb_face)
+    lb_obj = bpy.data.objects.new(obj_name, lb_mesh)
+    link_to(lb_obj, col_stad)
+    return lb_obj
+
+lightbox_obj_1 = build_photo_lightbox(
+    "OT_PhotoLightbox_1", "OT_Lightbox_Photo_1",
+    r"C:\Users\nguye\Desktop\1735886641530.jpg", cx=26.5, cy=86.2, z_ground=-0.35
+)
+lightbox_obj_2 = build_photo_lightbox(
+    "OT_PhotoLightbox_2", "OT_Lightbox_Photo_2",
+    r"C:\Users\nguye\Desktop\truong-con.jpg", cx=19.2, cy=86.2, z_ground=-0.35, bottom_up_crop_frac=0.78
+)
+
+# ------------------------------------------------------------------------------
 # 8. SEAT PROTOTYPES: COLOSSEUM RED TIP-UP + VIP SIT&HEAT MAROON (GROUNDED Z=0)
 # ------------------------------------------------------------------------------
 def build_colosseum_seat_proto(col_target, mat_shell, is_vip=False):
@@ -983,6 +1147,8 @@ for ring_i in range(12):
     plaza_spots.append((math.cos(ang) * 145.0, math.sin(ang) * 125.0 + 4.0, 38000))
 for pl_idx, (px, py, p_energy) in enumerate(plaza_spots):
     add_spot(f"PlazaPool_{pl_idx}", (px, py, 11.5), (px * 0.98, py * 0.98, -0.35), p_energy, size=3.0, spot_deg=115, spot_blend=0.85, col=(1.0, 0.72, 0.34))
+# Soft ground light spill directly around the pair of standing backlit photo lightboxes
+add_spot("Lightbox_GroundSpill", (22.8, 86.8, 4.8), (22.8, 89.2, -0.35), 14000, size=2.2, spot_deg=118, spot_blend=0.92, col=(0.92, 0.96, 1.0))
 
 # Raycast night irradiance per seat so roof-shadowed & lower-tier seats match floodlight contrast
 bpy.context.view_layer.update()
